@@ -11,6 +11,8 @@ import { useForgeShorthand } from "@/git/forge-shorthand";
 import { pluginOverviewUrl } from "@getpaseo/protocol/plugin-overview";
 import { openExternalUrl } from "@/utils/open-external-url";
 import { AttachmentLightbox, type ImageLightboxSource } from "@/components/attachment-lightbox";
+import { loadOriginalImageFile } from "@/assistant-image/original-image";
+import { useSessionStore } from "@/stores/session-store";
 import type { Theme } from "@/styles/theme";
 import { isWeb } from "@/constants/platform";
 import { density, resolveDensity } from "@/styles/density";
@@ -108,12 +110,18 @@ const MarkdownPart = memo(function MarkdownPart({
     (environment.client?.readFile
       ? { readFile: environment.client.readFile.bind(environment.client) }
       : undefined);
-  const { markdown, imageSources, linkRecognition, linkSource } = useMarkdownSource(
+  const imageCompression = useSessionStore((state) =>
+    environment.serverId
+      ? state.sessions[environment.serverId]?.serverInfo?.features?.imageCompression === true
+      : false,
+  );
+  const { markdown, imageSources, imageOrigins, linkRecognition, linkSource } = useMarkdownSource(
     text,
     {
       workspaceRoot: environment.workspaceRoot,
       serverId: environment.serverId,
       ...imageContext,
+      imageCompression,
       client,
     },
     {
@@ -145,7 +153,20 @@ const MarkdownPart = memo(function MarkdownPart({
     else actions.open(source, "preferred");
   });
   const pressImage = useStableEvent(({ url }: { url: string }) => {
-    if (url !== PENDING_MARKDOWN_IMAGE) setImage({ type: "uri", uri: url });
+    if (url === PENDING_MARKDOWN_IMAGE) return;
+    const origin = imageOrigins[url];
+    const original =
+      origin && client
+        ? {
+            load: () =>
+              loadOriginalImageFile({
+                readFile: (cwd, path, imageVariant) => client.readFile(cwd, path, imageVariant),
+                cwd: origin.cwd,
+                path: origin.path,
+              }),
+          }
+        : undefined;
+    setImage({ type: "uri", uri: url, mimeType: origin?.mimeType, original });
   });
   const closeImage = useStableEvent(() => setImage(null));
   const segments = useMemo(

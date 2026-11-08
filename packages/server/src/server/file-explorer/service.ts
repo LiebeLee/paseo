@@ -3,6 +3,7 @@ import type { FileHandle } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { expandUserPath, resolvePathFromBase } from "../path-utils.js";
+import { compressExplorerImage, type ExplorerImageVariant } from "./image-compression.js";
 import { runGitCommand } from "../../utils/run-git-command.js";
 
 export type ExplorerEntryKind = "file" | "directory";
@@ -17,6 +18,7 @@ export interface ListDirectoryParams {
 export interface ReadFileParams {
   root: string;
   relativePath: string;
+  imageVariant?: ExplorerImageVariant;
 }
 
 export interface WriteFileParams extends ReadFileParams {
@@ -133,6 +135,12 @@ const IMAGE_MIME_TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
   ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
+  ".tif": "image/tiff",
+  ".tiff": "image/tiff",
+  ".bmp": "image/bmp",
   ".svg": "image/svg+xml",
 };
 
@@ -206,8 +214,9 @@ export async function listDirectoryEntries({
 export async function readExplorerFile({
   root,
   relativePath,
+  imageVariant,
 }: ReadFileParams): Promise<FileExplorerFile> {
-  const file = await readExplorerFileBytes({ root, relativePath });
+  const file = await readExplorerFileBytes({ root, relativePath, imageVariant });
 
   if (file.kind === "image") {
     return {
@@ -249,6 +258,7 @@ export async function readExplorerFile({
 export async function readExplorerFileBytes({
   root,
   relativePath,
+  imageVariant,
 }: ReadFileParams): Promise<FileExplorerFileBytes> {
   const filePath = await resolveScopedPath({ root, relativePath });
   const handle = await openFileForRead(filePath.resolvedPath);
@@ -270,12 +280,24 @@ export async function readExplorerFileBytes({
 
     const buffer = await handle.readFile();
     if (ext in IMAGE_MIME_TYPES) {
+      const mimeType = IMAGE_MIME_TYPES[ext];
+      const compressed =
+        imageVariant === "compressed"
+          ? await compressExplorerImage({
+              resolvedPath: filePath.resolvedPath,
+              revision: basePayload.revision,
+              mimeType,
+              bytes: buffer,
+            })
+          : null;
+      const bytes = compressed?.bytes ?? buffer;
       return {
         ...basePayload,
+        size: bytes.byteLength,
         kind: "image",
         encoding: "binary",
-        bytes: buffer,
-        mimeType: IMAGE_MIME_TYPES[ext],
+        bytes,
+        mimeType: compressed?.mimeType ?? mimeType,
       };
     }
 
@@ -302,7 +324,7 @@ export async function readExplorerFileBytes({
 }
 
 export async function streamExplorerFile(
-  { root, relativePath }: ReadFileParams,
+  { root, relativePath, imageVariant }: ReadFileParams,
   consume: (file: FileExplorerFileStream) => Promise<void>,
 ): Promise<void> {
   const filePath = await resolveScopedPath({ root, relativePath });
@@ -328,6 +350,33 @@ export async function streamExplorerFile(
     } else if (isBinary) {
       kind = "binary";
       mimeType = BINARY_MIME_TYPES[ext] ?? "application/octet-stream";
+    }
+    if (isImage && imageVariant === "compressed") {
+      const original = await handle.readFile();
+      const finalStats = await handle.stat({ bigint: true });
+      if (fileRevision(finalStats) !== advertisedRevision) {
+        throw new Error("File changed during transfer");
+      }
+      const compressed = await compressExplorerImage({
+        resolvedPath: filePath.resolvedPath,
+        revision: advertisedRevision,
+        mimeType,
+        bytes: original,
+      });
+      const bytes = compressed?.bytes ?? original;
+      await consume({
+        path: normalizeRelativePath({ root, targetPath: filePath.requestedPath }),
+        kind,
+        encoding: "binary",
+        mimeType: compressed?.mimeType ?? mimeType,
+        size: bytes.byteLength,
+        modifiedAt: stats.mtime.toISOString(),
+        revision: advertisedRevision,
+        chunks: (async function* () {
+          yield bytes;
+        })(),
+      });
+      return;
     }
 
     await consume({

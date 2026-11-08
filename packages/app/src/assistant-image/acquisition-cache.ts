@@ -41,8 +41,9 @@ export function createAssistantImageFileAcquisitionKey(input: {
   occurrenceKey: string;
   cwd: string;
   path: string;
+  compressed?: boolean;
 }): string {
-  return `file:${input.serverId ?? "unknown-server"}:${input.occurrenceKey}:${input.cwd}:${input.path}`;
+  return `file:${input.serverId ?? "unknown-server"}:${input.occurrenceKey}:${input.cwd}:${input.path}:${input.compressed ? "compressed" : "original"}`;
 }
 
 export function createAssistantImageAcquisitionCache<T>(input: {

@@ -436,6 +436,21 @@ describe("file explorer request compatibility", () => {
       requestId: "req-new",
       acceptBinary: true,
     });
+
+    expect(
+      FileExplorerRequestSchema.parse({
+        type: "file_explorer_request",
+        cwd: "/repo/app",
+        path: "image.png",
+        mode: "file",
+        requestId: "req-variant",
+        imageVariant: "compressed",
+      }),
+    ).toMatchObject({
+      type: "file_explorer_request",
+      requestId: "req-variant",
+      imageVariant: "compressed",
+    });
   });
 });
 

@@ -18,6 +18,7 @@ interface ZoomableImageProps {
   onPressOutsideContent?: () => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  toolbarPlacement?: "overlay" | "top";
   wheelActivation?: "always" | "modifier";
 }
 
@@ -33,6 +34,7 @@ export function ZoomableImage({
   onPressOutsideContent,
   style,
   testID = "zoomable-image",
+  toolbarPlacement,
   wheelActivation = "always",
 }: ZoomableImageProps) {
   const [loaded, setLoaded] = useState<{ uri: string; size: ViewportSize } | null>(null);
@@ -75,6 +77,7 @@ export function ZoomableImage({
       onPressOutsideContent={onPressOutsideContent}
       style={[style, paintedUri !== uri && styles.loading]}
       testID={testID}
+      toolbarPlacement={toolbarPlacement}
       wheelActivation={wheelActivation}
     >
       <Image

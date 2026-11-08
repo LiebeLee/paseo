@@ -14,6 +14,7 @@ export class InMemoryFileSession implements FileSession {
   readonly createdUrls: string[] = [];
   readonly releasedUrls: string[] = [];
   readonly writes: string[] = [];
+  readonly readVariants: Array<"original" | "compressed"> = [];
   private readonly files = new Map<string, StoredFile>();
   private readonly observers = new Set<{
     path: string;
@@ -60,10 +61,14 @@ export class InMemoryFileSession implements FileSession {
     };
   }
 
-  async read(target: FileTarget): Promise<FileContents> {
+  async read(
+    target: FileTarget,
+    imageVariant: "original" | "compressed" = "original",
+  ): Promise<FileContents> {
+    this.readVariants.push(imageVariant);
     const file = this.files.get(target.path);
     if (!file) throw new Error("File not found");
-    return { bytes: file.bytes, ...version(file) };
+    return { bytes: file.bytes, mime: "application/octet-stream", ...version(file) };
   }
 
   async write(input: {

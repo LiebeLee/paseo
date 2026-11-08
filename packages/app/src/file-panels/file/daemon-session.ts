@@ -5,7 +5,7 @@ import {
   releaseAttachmentPreviewUrl,
   resolveAttachmentPreviewUrl,
 } from "@/attachments/service";
-import { createPreviewAttachmentId, getFileNameFromPath } from "@/attachments/utils";
+import { createPreviewAttachmentId, getFileNameForMimeType } from "@/attachments/utils";
 import type { FileKind, FileObservation, FileSession } from "./handle";
 
 export interface DaemonFileFeatures {
@@ -13,8 +13,9 @@ export interface DaemonFileFeatures {
   workspaceFileEditing: boolean;
   // COMPAT(fileByteWrites): added in v0.13.0, remove gate after 2027-04-20.
   fileByteWrites: boolean;
+  // COMPAT(imageCompression): added in v0.18.0, remove gate after 2027-05-24.
+  imageCompression: boolean;
 }
-
 /** A file session over a daemon connection. */
 export function createDaemonFileSession(
   client: DaemonClient,
@@ -56,8 +57,15 @@ export function createDaemonFileSession(
         },
       };
     },
-    async read(target) {
-      return client.readFile(target.cwd, target.path);
+    async read(target, imageVariant) {
+      return client.readFile(
+        target.cwd,
+        target.path,
+        undefined,
+        undefined,
+        undefined,
+        features.imageCompression ? imageVariant : undefined,
+      );
     },
     async write({ target, content, ...expected }) {
       if (!features.workspaceFileEditing) throw new Error("Update the host to edit files.");
@@ -82,7 +90,7 @@ export function createDaemonFileSession(
         }),
         bytes,
         mimeType,
-        fileName: getFileNameFromPath(target.path),
+        fileName: getFileNameForMimeType(target.path, mimeType),
       });
       const url = await resolveAttachmentPreviewUrl(attachment);
       return {

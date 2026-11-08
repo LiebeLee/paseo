@@ -81,6 +81,31 @@ export function getFileNameFromPath(path: string | null | undefined): string | n
   return fileName || null;
 }
 
+const EXTENSION_BY_IMAGE_MIME_TYPE: Record<string, string> = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+  "image/gif": ".gif",
+  "image/avif": ".avif",
+  "image/heic": ".heic",
+  "image/heif": ".heif",
+  "image/tiff": ".tiff",
+  "image/bmp": ".bmp",
+};
+
+/** Keeps the base name but matches the extension to the bytes the host returned. */
+export function getFileNameForMimeType(
+  path: string | null | undefined,
+  mimeType: string,
+): string | null {
+  const fileName = getFileNameFromPath(path);
+  const extension = EXTENSION_BY_IMAGE_MIME_TYPE[mimeType];
+  if (!fileName || !extension) {
+    return fileName;
+  }
+  return fileName.replace(/\.[^.]+$/, "") + extension;
+}
+
 export function createPreviewAttachmentId(input: {
   mimeType: string;
   path?: string | null;

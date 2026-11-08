@@ -3,6 +3,7 @@ import {
   PluginFileDeletedError,
   type PluginFile,
   type PluginFileEvent,
+  type PluginFileUrlOptions,
   type PluginFileWriteOptions,
 } from "@getpaseo/plugin/client";
 import type { FileVersion, FileWriteResult } from "@getpaseo/protocol/messages";
@@ -32,6 +33,7 @@ export type FileObservation =
 
 export interface FileContents {
   bytes: Uint8Array;
+  mime: string;
   size: number;
   modifiedAt: string;
   revision?: string;
@@ -43,7 +45,7 @@ export interface FileSession {
     target: FileTarget,
     onObservation: (observation: FileObservation) => void,
   ): Promise<{ initial: FileObservation; unsubscribe(): void }>;
-  read(target: FileTarget): Promise<FileContents>;
+  read(target: FileTarget, imageVariant?: "original" | "compressed"): Promise<FileContents>;
   write(input: {
     target: FileTarget;
     content: string | Uint8Array;
@@ -101,7 +103,10 @@ export class FileHandle {
   private held: Promise<void> | null = null;
   private observing: { generation: number; unsubscribe: (() => void) | null } | null = null;
   private generation = 0;
-  private currentUrl: { key: string; url: Promise<string>; release: () => void } | null = null;
+  private currentUrls = new Map<
+    "original" | "compressed",
+    { key: string; url: Promise<string>; release: () => void }
+  >();
   private disposed = false;
 
   constructor(
@@ -127,7 +132,7 @@ export class FileHandle {
       },
       readText: () => this.readText(),
       readBytes: () => this.readBytes(),
-      url: () => this.url(),
+      url: (options) => this.url(options),
       writeText: (text, options) => this.writeText(text, options),
       writeBytes: (bytes, options) => this.write(bytes, options),
       watch: (listener) => {
@@ -209,8 +214,8 @@ export class FileHandle {
     if (this.disposed) return;
     this.disposed = true;
     this.stopObserving();
-    this.currentUrl?.release();
-    this.currentUrl = null;
+    for (const current of this.currentUrls.values()) current.release();
+    this.currentUrls.clear();
     this.releaseHold?.();
     this.listeners.clear();
     this.watchers.clear();
@@ -282,10 +287,12 @@ export class FileHandle {
     for (const watcher of this.watchers) watcher(event);
   }
 
-  private async readContents(): Promise<FileContents> {
+  private async readContents(
+    imageVariant: "original" | "compressed" = "original",
+  ): Promise<FileContents> {
     this.assertOpen();
     await this.writes;
-    const contents = await this.session.read(this.target);
+    const contents = await this.session.read(this.target, imageVariant);
     this.assertOpen();
     this.adopt(contents);
     return contents;
@@ -301,27 +308,33 @@ export class FileHandle {
     return (await this.readContents()).bytes;
   }
 
-  private url(): Promise<string> {
-    const current = this.currentUrl;
+  private url(options?: PluginFileUrlOptions): Promise<string> {
+    const variant = options?.compressed === true ? "compressed" : "original";
+    const current = this.currentUrls.get(variant);
     if (current && this.stat && current.key === versionKey(this.stat)) return current.url;
-    return this.createUrl();
+    return this.createUrl(variant);
   }
 
-  private async createUrl(): Promise<string> {
-    const contents = await this.readContents();
+  private async createUrl(variant: "original" | "compressed"): Promise<string> {
+    const contents = await this.readContents(variant);
     const key = versionKey(contents);
-    if (this.currentUrl?.key === key) return this.currentUrl.url;
+    const current = this.currentUrls.get(variant);
+    if (current?.key === key) return current.url;
     const created = await this.session.createUrl({
       target: this.target,
       bytes: contents.bytes,
-      mimeType: this.file.mimeType,
+      mimeType: contents.mime,
     });
     if (this.disposed) {
       created.release();
       throw new Error("The file tab was closed.");
     }
-    this.currentUrl?.release();
-    this.currentUrl = { key, url: Promise.resolve(created.url), release: created.release };
+    current?.release();
+    this.currentUrls.set(variant, {
+      key,
+      url: Promise.resolve(created.url),
+      release: created.release,
+    });
     return created.url;
   }
 

@@ -64,6 +64,7 @@ export type {
   PluginFileEvent,
   PluginFileTextState,
   PluginFileUrlState,
+  PluginFileUrlOptions,
   PluginFileWriteOptions,
 } from "./file.js";
 export {

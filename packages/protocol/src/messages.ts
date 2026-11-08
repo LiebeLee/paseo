@@ -3114,6 +3114,8 @@ export const FileExplorerRequestSchema = z.object({
   requestId: z.string(),
   acceptBinary: z.boolean().optional(),
   maxBytes: z.number().int().positive().optional(),
+  // COMPAT(imageCompression): added in v0.18.0, remove gate after 2027-05-24.
+  imageVariant: z.enum(["original", "compressed"]).optional(),
 });
 
 export const FileVersionSchema = z.discriminatedUnion("status", [
@@ -4110,6 +4112,8 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceFileEditing: z.boolean().optional(),
         // COMPAT(fileByteWrites): added in v0.13.0, remove gate after 2027-04-20.
         fileByteWrites: z.boolean().optional(),
+        // COMPAT(imageCompression): added in v0.18.0, remove gate after 2027-05-24.
+        imageCompression: z.boolean().optional(),
         // COMPAT(providerUsageList): added in v0.1.98, drop the gate when daemon floor >= v0.1.98.
         providerUsageList: z.boolean().optional(),
         // COMPAT(agentDetach): added in v0.1.98, remove gate after 2026-12-19 once daemon floor >= v0.1.98.

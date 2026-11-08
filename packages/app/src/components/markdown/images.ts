@@ -33,6 +33,7 @@ export interface MarkdownImageContext {
   workspaceRoot?: string;
   serverId?: string;
   filePath?: string;
+  imageCompression?: boolean;
 }
 
 export function useMarkdownSource(
@@ -57,24 +58,37 @@ export function useMarkdownSource(
     [text, context.workspaceRoot, commandNames, forgeReferencePattern, external],
   );
   const sources = [...new Set(prepared.images.map((image) => image.source))];
-  const acquisitions = sources.map((source) => {
+  const resolutions = sources.map((source) => {
     const resolved = resolveMarkdownPreviewImageSource({
       source,
       markdownPath: context.filePath ?? "",
       workspaceRoot: context.workspaceRoot,
     });
+    return resolved
+      ? resolveAssistantImageSource({ source: resolved, workspaceRoot: context.workspaceRoot })
+      : null;
+  });
+  const imageCompression = context.imageCompression === true;
+  const acquisitions = sources.map((source, index) => {
     return createAssistantImageFileAcquisition({
       port: context.client
         ? {
-            readFile: (cwd, path) => context.client!.readFile(cwd, path),
+            readFile: (cwd, path, imageVariant) =>
+              context.client!.readFile(
+                cwd,
+                path,
+                undefined,
+                undefined,
+                undefined,
+                imageCompression ? imageVariant : undefined,
+              ),
             persist: persistAttachmentFromBytes,
           }
         : null,
-      resolution: resolved
-        ? resolveAssistantImageSource({ source: resolved, workspaceRoot: context.workspaceRoot })
-        : null,
+      resolution: resolutions[index] ?? null,
       serverId: context.serverId,
       occurrenceKey,
+      compressed: imageCompression,
       unavailableMessage: "Image unavailable",
     });
   });
@@ -108,8 +122,18 @@ export function useMarkdownSource(
     return () => releases.forEach((release) => release());
   }, [results, acquisitions]);
   const resolved = new Map<string, string>();
+  const imageOrigins: Record<string, { cwd: string; path: string; mimeType: string }> = {};
   results.forEach((result, index) => {
-    if (result.data) resolved.set(sources[index]!, result.data.uri);
+    if (!result.data) return;
+    resolved.set(sources[index]!, result.data.uri);
+    const resolution = resolutions[index];
+    if (resolution?.kind === "file_rpc") {
+      imageOrigins[result.data.uri] = {
+        cwd: resolution.cwd,
+        path: resolution.path,
+        mimeType: result.data.attachment.mimeType,
+      };
+    }
   });
   const displayUrls = sources.map(
     (source) =>
@@ -147,5 +171,6 @@ export function useMarkdownSource(
     linkRecognition: prepared.linkRecognition,
     linkSource: prepared.linkSource,
     imageSources: Object.fromEntries([...resolved].map(([source, url]) => [url, source])),
+    imageOrigins,
   };
 }

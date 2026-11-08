@@ -12,6 +12,7 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { runGitCommand, snapshotGitCommandRuntimeMetrics } from "../../utils/run-git-command.js";
 import {
@@ -336,6 +337,41 @@ describe("file explorer service", () => {
           }
         }),
       ).rejects.toThrow("File changed during transfer");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("serves a compressed image rendition on request", async () => {
+    const root = await createTempDir("paseo-file-image-");
+    try {
+      const filePath = path.join(root, "wide.png");
+      await writeFile(
+        filePath,
+        await sharp({
+          create: {
+            width: 2600,
+            height: 800,
+            channels: 3,
+            background: { r: 20, g: 80, b: 160 },
+          },
+        })
+          .png()
+          .toBuffer(),
+      );
+
+      const original = await readExplorerFileBytes({ root, relativePath: "wide.png" });
+      const compressed = await readExplorerFileBytes({
+        root,
+        relativePath: "wide.png",
+        imageVariant: "compressed",
+      });
+
+      expect(original).toMatchObject({ kind: "image", mimeType: "image/png" });
+      expect(compressed).toMatchObject({ kind: "image", mimeType: "image/jpeg" });
+      expect(compressed.size).toBeLessThan(original.size);
+      const metadata = await sharp(compressed.bytes).metadata();
+      expect(metadata.width).toBe(2048);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

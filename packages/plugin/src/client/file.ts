@@ -19,9 +19,10 @@ export interface PluginFile {
   readBytes(): Promise<Uint8Array>;
   /**
    * A local URL of the file's current bytes, for `DocumentFrame` and images. Paseo owns it: it stays
-   * valid until a URL of a newer version resolves or the tab closes.
+   * valid until a URL of a newer version resolves or the tab closes. `compressed` asks the host for
+   * a display-sized image rendition; non-image files and hosts without it return the original.
    */
-  url(): Promise<string>;
+  url(options?: PluginFileUrlOptions): Promise<string>;
   /**
    * Writes the file if it has not changed since this handle last read or wrote it. Otherwise
    * rejects with `PluginFileConflictError`; `force: true` writes anyway. Rejects with
@@ -39,6 +40,10 @@ export interface PluginFile {
 
 export interface PluginFileWriteOptions {
   force?: boolean;
+}
+
+export interface PluginFileUrlOptions {
+  compressed?: boolean;
 }
 
 /** What happened to the file on disk. Switch on `type`; later versions may add fields. */
@@ -97,8 +102,8 @@ export function useFileBytes(file: PluginFile): PluginFileBytesState {
  * A local URL of the file, replaced when it changes on disk. A deleted file is an error holding a
  * `PluginFileDeletedError`.
  */
-export function useFileUrl(file: PluginFile): PluginFileUrlState {
-  const state = useFileRead(file, "url");
+export function useFileUrl(file: PluginFile, options?: PluginFileUrlOptions): PluginFileUrlState {
+  const state = useFileRead(file, "url", options?.compressed === true);
   return state.status === "ready" ? { status: "ready", url: state.value as string } : state;
 }
 
@@ -108,10 +113,13 @@ type FileReadState =
   | { status: "ready"; value: string | Uint8Array }
   | { status: "error"; error: Error };
 
-function useFileRead(file: PluginFile, read: FileRead): FileReadState {
-  const [state, setState] = useState<{ file: PluginFile; read: FileRead; state: FileReadState }>(
-    () => ({ file, read, state: { status: "loading" } }),
-  );
+function useFileRead(file: PluginFile, read: FileRead, compressed = false): FileReadState {
+  const [state, setState] = useState<{
+    file: PluginFile;
+    read: FileRead;
+    compressed: boolean;
+    state: FileReadState;
+  }>(() => ({ file, read, compressed, state: { status: "loading" } }));
   useEffect(() => {
     let generation = 0;
     let active = true;
@@ -119,11 +127,11 @@ function useFileRead(file: PluginFile, read: FileRead): FileReadState {
       const current = ++generation;
       let next: FileReadState;
       try {
-        next = { status: "ready", value: await readFile(file, read) };
+        next = { status: "ready", value: await readFile(file, read, compressed) };
       } catch (error) {
         next = { status: "error", error: asError(error) };
       }
-      if (active && current === generation) setState({ file, read, state: next });
+      if (active && current === generation) setState({ file, read, compressed, state: next });
     };
     void load();
     const unwatch = file.watch((event) => {
@@ -135,6 +143,7 @@ function useFileRead(file: PluginFile, read: FileRead): FileReadState {
       setState({
         file,
         read,
+        compressed,
         state: { status: "error", error: new PluginFileDeletedError() },
       });
     });
@@ -142,16 +151,21 @@ function useFileRead(file: PluginFile, read: FileRead): FileReadState {
       active = false;
       unwatch();
     };
-  }, [file, read]);
-  return state.file === file && state.read === read ? state.state : { status: "loading" };
+  }, [file, read, compressed]);
+  return state.file === file && state.read === read && state.compressed === compressed
+    ? state.state
+    : { status: "loading" };
 }
 
-function readFile(file: PluginFile, read: FileRead): Promise<string | Uint8Array> {
+function readFile(
+  file: PluginFile,
+  read: FileRead,
+  compressed: boolean,
+): Promise<string | Uint8Array> {
   if (read === "text") return file.readText();
   if (read === "bytes") return file.readBytes();
-  return file.url();
+  return file.url({ compressed });
 }
-
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }

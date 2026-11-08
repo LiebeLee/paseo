@@ -6,10 +6,10 @@ import {
 } from "./file-acquisition";
 
 class MemoryFileAcquisitionPort implements AssistantImageFileAcquisitionPort {
-  readonly reads: Array<{ cwd: string; path: string }> = [];
+  readonly reads: Array<{ cwd: string; path: string; variant?: "original" | "compressed" }> = [];
 
-  async readFile(cwd: string, path: string) {
-    this.reads.push({ cwd, path });
+  async readFile(cwd: string, path: string, imageVariant?: "original" | "compressed") {
+    this.reads.push({ cwd, path, variant: imageVariant });
     return {
       kind: "image" as const,
       path,
@@ -48,6 +48,33 @@ describe("assistant image file acquisition", () => {
     expect(disconnected?.key).toBe(connected?.key);
     await expect(disconnected?.locate()).rejects.toThrow("Image unavailable");
     await expect(connected?.locate()).resolves.toMatchObject({ mimeType: "image/png" });
-    expect(connectedPort.reads).toEqual([{ cwd: "/workspace", path: "reconnect.png" }]);
+    expect(connectedPort.reads).toEqual([
+      { cwd: "/workspace", path: "reconnect.png", variant: "original" },
+    ]);
+  });
+
+  it("asks for the compressed rendition when enabled", async () => {
+    const port = new MemoryFileAcquisitionPort();
+    const compressed = createAssistantImageFileAcquisition({
+      port,
+      resolution: { kind: "file_rpc", cwd: "/workspace", path: "wide.png" },
+      serverId: "server",
+      occurrenceKey: "agent:message:wide",
+      compressed: true,
+      unavailableMessage: "Image unavailable",
+    });
+    const original = createAssistantImageFileAcquisition({
+      port,
+      resolution: { kind: "file_rpc", cwd: "/workspace", path: "wide.png" },
+      serverId: "server",
+      occurrenceKey: "agent:message:wide",
+      unavailableMessage: "Image unavailable",
+    });
+
+    await compressed?.locate();
+    await original?.locate();
+
+    expect(compressed?.key).not.toBe(original?.key);
+    expect(port.reads.map((read) => read.variant)).toEqual(["compressed", "original"]);
   });
 });

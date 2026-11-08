@@ -184,6 +184,19 @@ describe("FileHandle", () => {
     expect(session.releasedUrls).toEqual([first, second]);
   });
 
+  it("keeps compressed and original URLs separate", async () => {
+    const { session, handle, file } = await openFile();
+
+    const original = await file.url();
+    const compressed = await file.url({ compressed: true });
+
+    expect(compressed).not.toBe(original);
+    expect(await file.url({ compressed: true })).toBe(compressed);
+    expect(session.readVariants).toEqual(["original", "compressed"]);
+    handle.dispose();
+    expect(session.releasedUrls).toEqual([original, compressed]);
+  });
+
   it("writes bytes", async () => {
     const { session, file } = await openFile();
     await file.readBytes();

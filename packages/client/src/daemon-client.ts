@@ -5677,6 +5677,7 @@ export class DaemonClient {
     acceptBinary = false,
     maxBytes?: number,
     timeout?: number,
+    imageVariant?: "original" | "compressed",
   ): Promise<FileExplorerPayload> {
     return this.sendCorrelatedSessionRequest({
       requestId,
@@ -5687,6 +5688,7 @@ export class DaemonClient {
         mode,
         ...(acceptBinary ? { acceptBinary: true } : {}),
         ...(maxBytes ? { maxBytes } : {}),
+        ...(imageVariant ? { imageVariant } : {}),
       },
       responseType: "file_explorer_response",
       timeout,
@@ -5719,6 +5721,7 @@ export class DaemonClient {
     requestId?: string,
     maxBytes?: number,
     timeout?: number,
+    imageVariant?: "original" | "compressed",
   ): Promise<FileReadResult> {
     const resolvedRequestId = this.createRequestId(requestId);
     this.pendingBinaryFileReads.set(resolvedRequestId, { cwd, path, maxBytes });
@@ -5731,6 +5734,7 @@ export class DaemonClient {
         true,
         maxBytes,
         timeout,
+        imageVariant,
       );
       if (payload.error) {
         throw new Error(payload.error);

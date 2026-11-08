@@ -8,7 +8,11 @@ import {
 } from "./acquisition-cache";
 
 export interface AssistantImageFileAcquisitionPort {
-  readFile(cwd: string, path: string): Promise<FileReadResult>;
+  readFile(
+    cwd: string,
+    path: string,
+    imageVariant?: "original" | "compressed",
+  ): Promise<FileReadResult>;
   persist(input: {
     id: string;
     bytes: Uint8Array;
@@ -27,6 +31,7 @@ export function createAssistantImageFileAcquisition(input: {
   resolution: AssistantImageSourceResolution | null;
   serverId?: string;
   occurrenceKey: string;
+  compressed?: boolean;
   unavailableMessage: string;
 }): AssistantImageAcquisition | null {
   if (input.resolution?.kind !== "file_rpc") {
@@ -39,12 +44,17 @@ export function createAssistantImageFileAcquisition(input: {
       occurrenceKey: input.occurrenceKey,
       cwd: resolution.cwd,
       path: resolution.path,
+      compressed: input.compressed === true,
     }),
     locate: async () => {
       if (!port) {
         throw new Error(input.unavailableMessage);
       }
-      const file = await port.readFile(resolution.cwd, resolution.path);
+      const file = await port.readFile(
+        resolution.cwd,
+        resolution.path,
+        input.compressed === true ? "compressed" : "original",
+      );
       if (file.kind !== "image") {
         throw new Error(input.unavailableMessage);
       }
@@ -60,7 +70,8 @@ export function createAssistantImageFileAcquisition(input: {
         }),
         bytes: file.bytes,
         mimeType: file.mime,
-        fileName: getFileNameFromPath(file.path || resolution.path),
+        fileName:
+          input.compressed === true ? null : getFileNameFromPath(file.path || resolution.path),
       });
     },
   };

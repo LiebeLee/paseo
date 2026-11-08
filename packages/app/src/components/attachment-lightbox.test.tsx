@@ -7,7 +7,14 @@ import type { AttachmentMetadata } from "@/attachments/types";
 import type { AttachmentPreviewUrl } from "@/attachments/use-attachment-preview-url";
 import { AttachmentLightbox, type ImageLightboxSource } from "./attachment-lightbox";
 
-const { theme, imageMetadata, useAttachmentPreviewUrlMock } = vi.hoisted(() => {
+const {
+  theme,
+  imageMetadata,
+  useAttachmentPreviewUrlMock,
+  platform,
+  saveImageToAlbumMock,
+  compressImageForDisplayMock,
+} = vi.hoisted(() => {
   const hoistedTheme = {
     spacing: { 1: 4, 2: 8, 3: 12, 4: 16 },
     iconSize: { sm: 14, md: 18, lg: 22 },
@@ -16,6 +23,7 @@ const { theme, imageMetadata, useAttachmentPreviewUrlMock } = vi.hoisted(() => {
     borderRadius: { full: 999, md: 6, lg: 8 },
     fontSize: { xs: 11, sm: 13, base: 15 },
     fontWeight: { normal: "400" },
+    fontFamily: { ui: "system-ui", mono: "monospace" },
     colors: {
       surface1: "#111",
       surface2: "#222",
@@ -23,6 +31,7 @@ const { theme, imageMetadata, useAttachmentPreviewUrlMock } = vi.hoisted(() => {
       foregroundMuted: "#aaa",
       border: "#555",
       borderAccent: "#444",
+      palette: { white: "#fff" },
     },
   };
 
@@ -39,6 +48,14 @@ const { theme, imageMetadata, useAttachmentPreviewUrlMock } = vi.hoisted(() => {
   return {
     theme: hoistedTheme,
     imageMetadata: hoistedImageMetadata,
+    platform: { isWeb: true, isNative: false },
+    saveImageToAlbumMock: vi.fn<(uri: string) => Promise<void>>(async () => undefined),
+    compressImageForDisplayMock: vi.fn<
+      (input: { uri: string; mimeType?: string | null }) => Promise<{
+        uri: string;
+        compressed: boolean;
+      }>
+    >(async ({ uri }) => ({ uri, compressed: false })),
     useAttachmentPreviewUrlMock: vi.fn<
       (metadata: AttachmentMetadata | null) => AttachmentPreviewUrl
     >(() => ({ status: "ready", url: "blob:preview" })),
@@ -49,6 +66,12 @@ const assistantImageSource: ImageLightboxSource = {
   type: "uri",
   uri: "blob:assistant-image",
 };
+const loadOriginalMock = vi.fn(async () => ({ uri: "file:///full.jpg" }));
+const daemonImageSource: ImageLightboxSource = {
+  type: "uri",
+  uri: "file:///compressed.jpg",
+  original: { load: loadOriginalMock },
+};
 
 vi.mock("react-native-unistyles", () => ({
   StyleSheet: {
@@ -56,10 +79,19 @@ vi.mock("react-native-unistyles", () => ({
   },
   useUnistyles: () => ({ theme }),
 }));
+vi.mock("@/components/toast-host", () => ({
+  useToastHost: () => ({
+    api: { show: () => () => undefined, copied: () => undefined, error: () => undefined },
+    toast: null,
+    dismiss: () => undefined,
+  }),
+  ToastViewport: () => null,
+}));
 
-vi.mock("@/constants/platform", () => ({
-  isWeb: true,
-  isNative: false,
+vi.mock("@/constants/platform", () => platform);
+vi.mock("@/media/save-image-to-album", () => ({ saveImageToAlbum: saveImageToAlbumMock }));
+vi.mock("@/media/compress-image", () => ({
+  compressImageForDisplay: compressImageForDisplayMock,
 }));
 
 vi.mock("react-i18next", () => ({
@@ -90,6 +122,8 @@ vi.mock("lucide-react-native", () => {
   const createIcon = (name: string) => (props: Record<string, unknown>) =>
     React.createElement("span", { ...props, "data-icon": name });
   return {
+    Download: createIcon("Download"),
+    ImageDown: createIcon("ImageDown"),
     X: createIcon("X"),
   };
 });
@@ -156,6 +190,15 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   useAttachmentPreviewUrlMock.mockReturnValue({ status: "ready", url: "blob:preview" });
+  platform.isWeb = true;
+  platform.isNative = false;
+  saveImageToAlbumMock.mockClear();
+  loadOriginalMock.mockClear();
+  compressImageForDisplayMock.mockReset();
+  compressImageForDisplayMock.mockImplementation(async ({ uri }) => ({
+    uri,
+    compressed: false,
+  }));
 });
 
 afterEach(() => {
@@ -168,6 +211,13 @@ afterEach(() => {
   container = null;
   vi.unstubAllGlobals();
 });
+
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
 
 function render(element: React.ReactElement) {
   act(() => {
@@ -193,16 +243,18 @@ describe("AttachmentLightbox", () => {
     expect(queryByTestId("attachment-lightbox-image")).toBeNull();
   });
 
-  it("renders the image when metadata is provided", () => {
+  it("renders the image when metadata is provided", async () => {
     render(<AttachmentLightbox source={attachmentSource} onClose={vi.fn()} />);
+    await flush();
 
     const image = queryByTestId("attachment-lightbox-image");
     expect(image).not.toBeNull();
     expect(image?.getAttribute("data-source")).toBe("blob:preview");
   });
 
-  it("renders a direct timeline image without resolving attachment storage", () => {
+  it("renders a direct timeline image without resolving attachment storage", async () => {
     render(<AttachmentLightbox source={assistantImageSource} onClose={vi.fn()} />);
+    await flush();
 
     const image = queryByTestId("attachment-lightbox-image");
     expect(image?.getAttribute("data-source")).toBe("blob:assistant-image");
@@ -220,9 +272,10 @@ describe("AttachmentLightbox", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("calls onClose when the close button is pressed", () => {
+  it("calls onClose when the close button is pressed", async () => {
     const onClose = vi.fn();
     render(<AttachmentLightbox source={attachmentSource} onClose={onClose} />);
+    await flush();
 
     const closeButton = document.querySelector(
       '[aria-label="Close image"][data-testid="attachment-lightbox-close"]',
@@ -258,5 +311,44 @@ describe("AttachmentLightbox", () => {
     });
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves the compressed rendition by default and the original on demand", async () => {
+    platform.isWeb = false;
+    platform.isNative = true;
+    useAttachmentPreviewUrlMock.mockReturnValue({
+      status: "ready",
+      url: "file:///original.png",
+    });
+    compressImageForDisplayMock.mockResolvedValue({
+      uri: "file:///compressed.jpg",
+      compressed: true,
+    });
+    render(<AttachmentLightbox source={attachmentSource} onClose={vi.fn()} />);
+    await flush();
+
+    const image = queryByTestId("attachment-lightbox-image");
+    expect(image?.getAttribute("data-source")).toBe("file:///compressed.jpg");
+
+    click(queryByTestId("attachment-lightbox-save")!);
+    await flush();
+    expect(saveImageToAlbumMock).toHaveBeenLastCalledWith("file:///compressed.jpg");
+
+    click(queryByTestId("attachment-lightbox-save-original")!);
+    await flush();
+    expect(saveImageToAlbumMock).toHaveBeenLastCalledWith("file:///original.png");
+  });
+
+  it("saves a daemon image through its original loader", async () => {
+    platform.isWeb = false;
+    platform.isNative = true;
+    render(<AttachmentLightbox source={daemonImageSource} onClose={vi.fn()} />);
+    await flush();
+
+    click(queryByTestId("attachment-lightbox-save-original")!);
+    await flush();
+
+    expect(loadOriginalMock).toHaveBeenCalledTimes(1);
+    expect(saveImageToAlbumMock).toHaveBeenLastCalledWith("file:///full.jpg");
   });
 });

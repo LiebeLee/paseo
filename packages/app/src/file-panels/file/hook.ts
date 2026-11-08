@@ -20,6 +20,10 @@ export function useFileHandle(input: {
   const fileByteWrites = useSessionStore(
     (state) => state.sessions[serverId]?.serverInfo?.features?.fileByteWrites === true,
   );
+  // COMPAT(imageCompression): added in v0.18.0, remove gate after 2027-05-24.
+  const imageCompression = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.imageCompression === true,
+  );
   const cwd = target?.cwd ?? null;
   const path = target?.path ?? null;
   const [handle, setHandle] = useState<{ key: string; handle: FileHandle } | null>(null);
@@ -30,11 +34,15 @@ export function useFileHandle(input: {
       setHandle(null);
       return;
     }
-    const session = createDaemonFileSession(client, { workspaceFileEditing, fileByteWrites });
+    const session = createDaemonFileSession(client, {
+      workspaceFileEditing,
+      fileByteWrites,
+      imageCompression,
+    });
     const next = new FileHandle(session, { cwd, path }, absolutePath);
     setHandle({ key: `${cwd}:${path}`, handle: next });
     return () => next.dispose();
-  }, [absolutePath, client, cwd, fileByteWrites, path, workspaceFileEditing]);
+  }, [absolutePath, client, cwd, fileByteWrites, imageCompression, path, workspaceFileEditing]);
 
   const current = handle?.key === key ? handle.handle : null;
   useEffect(() => {
